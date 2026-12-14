@@ -166,13 +166,17 @@ pre.res{white-space:pre-wrap;background:var(--card);border:1px solid var(--line)
 {
 /* ---------- Datos del edificio (plano conforme a obra, planilla de locales) ---------- */
 const HABS=[
- {n:'02',tipo:'Doble',camas:2,m2:'18,90',bano:'03'},
- {n:'04',tipo:'Individual',camas:1,m2:'15,30',bano:'05'},
  {n:'06',tipo:'Individual',camas:1,m2:'15,03',bano:'07'},
- {n:'08',tipo:'Doble',camas:2,m2:'27,41',bano:'09'},
+ {n:'04',tipo:'Individual',camas:1,m2:'15,30',bano:'05'},
+ {n:'02',tipo:'Compartida',camas:2,m2:'18,90',bano:'03'},
+ {n:'08',tipo:'Compartida',camas:2,m2:'27,41',bano:'09'},
  {n:'10',tipo:'Individual',camas:1,m2:'12,55',bano:'11'},
- {n:'12',tipo:'Doble',camas:2,m2:'18,60',bano:'13/14'}];
+ {n:'12',tipo:'Compartida',camas:2,m2:'18,60',bano:'13/14'}];
+// n = posición en el plano conforme a obra (02…12); el número real sale de num(): 101 = pos. 06, 102 = 04, 103 = 02, 104 = 08, 105 = 10, 106 = 12
 const PISOS=[1,2,3];
+// Numeración real: 1° piso 101–106, 2° piso 207–212, 3° piso 313–318 (en el orden del plano)
+const num=(p,h)=>String(p*100+(p-1)*6+HABS.indexOf(h)+1);
+const habDe=id=>{const n=+id,p=Math.floor(n/100);return HABS[n-p*100-(p-1)*6-1]};
 const COMUNES=[
  {id:'PB-REC',nom:'Recepción',lugar:'Planta baja'},
  {id:'PB-COM',nom:'Comedor (ex restaurante)',lugar:'Planta baja'},
@@ -239,7 +243,7 @@ const GEO={
  '10':{d:[19.7,3.4,4,3.15],b:[17.1,3.4,2.6,1.55]},
  '12':{d:[17.8,6.75,5.9,3.25],b:[12.3,8.1,5.5,1.9]}};
 function plano(p){
- const rooms=HABS.map(h=>{const id=p+h.n,g=GEO[h.n],[c,cb]=COL[status(id)];
+ const rooms=HABS.map(h=>{const id=num(p,h),g=GEO[h.n],[c,cb]=COL[status(id)];
   const [x,y,w,hh]=g.d,[bx,by,bw,bh]=g.b;
   return `<g class="rm" data-room="${id}" tabindex="0" role="button" aria-label="Habitación ${id}, ${COL[status(id)][2]}">
    <rect class="d" x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="${cb}" opacity=".75"/>
@@ -262,30 +266,30 @@ function plano(p){
 function cards(ids,get){return ids.map(id=>{const st=status(id),[c,cb,l]=COL[st],r=item(id),x=get(id);
  const det=r?[r.ocup,r.lista?'lista '+hora(r.lista):'empezada',r.quien].filter(Boolean).join(' · '):'Sin empezar';
  return `<button class="card" data-room="${id}" style="--c:${c};--cb:${cb}"><span class="n">${esc(x.corto)}</span><span class="t"><strong>${esc(x.nom)}</strong>${esc(det)}</span><span class="pill">${l}</span></button>`}).join('')}
-const habInfo=id=>{const h=HABS.find(h=>h.n===id.slice(1));return{corto:id,nom:`${h.tipo} · ${h.camas} cama${h.camas>1?'s':''} · ${h.m2} m²`}};
+const habInfo=id=>{const h=habDe(id);return{corto:id,nom:`${h.tipo} · ${h.camas} cama${h.camas>1?'s':''} · ${h.m2} m²`}};
 const comInfo=id=>{const c=COMUNES.find(c=>c.id===id);return{corto:'',nom:c.nom+' — '+c.lugar}};
 const leyenda=`<div class="leg">${Object.values(COL).map(([c,,l])=>`<span style="--c:${c}">${l}</span>`).join('')}</div>`;
 
 /* ---------- Vistas ---------- */
 function render(){
  drawTabs();
- const ids=PISOS.flatMap(p=>HABS.map(h=>p+h.n)),listas=ids.filter(i=>['lista','prob'].includes(status(i))).length;
+ const ids=PISOS.flatMap(p=>HABS.map(h=>num(p,h))),listas=ids.filter(i=>['lista','prob'].includes(status(i))).length;
  $('barra').style.width=(listas/ids.length*100)+'%';$('progtxt').textContent=`${listas} de ${ids.length} habitaciones listas`;
  const m=$('main');
  if(tab.startsWith('p')){const p=+tab[1];
-  m.innerHTML=`<section class="sec">${leyenda}<div class="floor"><div class="plan">${plano(p)}<div class="cap">Planta del ${p}° piso según plano conforme a obra. Tocá una habitación para abrir su checklist.</div></div><div class="cards">${cards(HABS.map(h=>p+h.n),habInfo)}</div></div></section>`}
+  m.innerHTML=`<section class="sec">${leyenda}<div class="floor"><div class="plan">${plano(p)}<div class="cap">Planta del ${p}° piso según plano conforme a obra. Tocá una habitación para abrir su checklist.</div></div><div class="cards">${cards(HABS.map(h=>num(p,h)),habInfo)}</div></div></section>`}
  else if(tab==='com'){
   m.innerHTML=`<section class="sec"><h2>Espacios comunes</h2>${leyenda}<div class="cards">${cards(COMUNES.map(c=>c.id),comInfo)}</div></section>`}
  else resumen(m);
 }
 function resumen(m){
- const todos=[...PISOS.flatMap(p=>HABS.map(h=>p+h.n)),...COMUNES.map(c=>c.id)];
+ const todos=[...PISOS.flatMap(p=>HABS.map(h=>num(p,h))),...COMUNES.map(c=>c.id)];
  const nombre=id=>/^\d/.test(id)?'Hab. '+id:COMUNES.find(c=>c.id===id).nom;
  const filas=todos.filter(id=>item(id)).map(id=>{const r=item(id),[c,,l]=COL[status(id)];
   const nov=Object.entries(r.est||{}).filter(([,v])=>v==='R'||v==='X').map(([k,v])=>k+' ('+(v==='X'?'roto':'revisar')+')').join(', ');
   return `<tr><td>${esc(nombre(id))}</td><td style="color:${c}">${l}</td><td>${hora(r.lista)}</td><td>${esc(r.quien||'')}</td><td>${esc(nov)}${r.obs?(nov?' — ':'')+esc(r.obs):''}</td></tr>`}).join('');
  const arreglos=todos.filter(id=>item(id)&&Object.values(item(id).est||{}).some(v=>v==='R'||v==='X'));
- const pend=PISOS.flatMap(p=>HABS.map(h=>p+h.n)).filter(id=>['pend','curso'].includes(status(id)));
+ const pend=PISOS.flatMap(p=>HABS.map(h=>num(p,h))).filter(id=>['pend','curso'].includes(status(id)));
  const txt=textoResumen(todos,nombre,arreglos,pend);
  const dias=HIST.slice(0,20);
  m.innerHTML=`<section class="sec"><h2>Resumen · ${esc(fecha.value.split('-').reverse().join('/'))} · turno ${esc(turno.value)}</h2>
@@ -304,7 +308,7 @@ function resumen(m){
  $('copiar').onclick=()=>navigator.clipboard.writeText(txt).then(()=>toast('Copiado'),()=>toast('No se pudo copiar'));
 }
 function textoResumen(todos,nombre,arreglos,pend){
- const ids=PISOS.flatMap(p=>HABS.map(h=>p+h.n)),ok=ids.length-pend.length;
+ const ids=PISOS.flatMap(p=>HABS.map(h=>num(p,h))),ok=ids.length-pend.length;
  let t=`*Alquimia · Checklist de habitaciones*\n${fecha.value.split('-').reverse().join('/')} · Turno ${turno.value}${resp.value?' · '+resp.value:''}\nHabitaciones listas: ${ok} de ${ids.length}`;
  if(pend.length)t+=`\nSin terminar: ${pend.join(', ')}`;
  if(arreglos.length){t+=`\n\n*Para mantenimiento:*`;arreglos.forEach(id=>{const r=item(id);t+=`\n• ${nombre(id)}: ${Object.entries(r.est).filter(([,v])=>v==='R'||v==='X').map(([k,v])=>k+(v==='X'?' (roto)':' (revisar)')).join(', ')}${r.prio?' — '+r.prio:''}${r.obs?' — '+r.obs:''}`})}
@@ -317,7 +321,7 @@ let cur=null,draft=null;
 function abrir(id){
  cur=id;const esHab=/^\d/.test(id);
  draft=JSON.parse(JSON.stringify(item(id)||{chk:{},est:{},obs:'',ocup:esHab?'Ocupada':'',fondo:false}));
- if(esHab){const h=HABS.find(h=>h.n===id.slice(1));$('dtitle').innerHTML=`Habitación ${esc(id)}<small>${h.tipo} · ${h.camas} cama${h.camas>1?'s':''} · ${h.m2} m² · baño ${id[0]}${h.bano.replace('/','/'+id[0])}</small>`}
+ if(esHab){const h=habDe(id);$('dtitle').innerHTML=`Habitación ${esc(id)}<small>${h.tipo} · ${h.camas} cama${h.camas>1?'s':''} · ${h.m2} m² · baño privado</small>`}
  else{const c=COMUNES.find(c=>c.id===id);$('dtitle').innerHTML=`${esc(c.nom)}<small>${esc(c.lugar)}</small>`}
  cuerpo();$('dlg').showModal();$('dbody').scrollTop=0;
 }
