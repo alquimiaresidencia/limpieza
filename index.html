@@ -206,6 +206,12 @@ const ESTADO=['Luz','Canilla / baño','Inodoro','Puerta / cerradura','Ventana / 
 const COM_ESTADO=['Luz','Piso','Pared / humedad','Puerta / ventana','Mobiliario'];
 const OCUP=['Ocupada','Libre','Ingreso hoy','Egreso hoy'];
 const PRIO=['Urgente, hoy','Normal, esta semana','Puede esperar'];
+// Lo que limpieza marca R/X pasa a la lista de arreglos de mantenimiento, con el nombre del ítem que usa mantenimiento
+const A_MANT={'Luz':'Luz del dormitorio','Canilla / baño':'Canilla del lavatorio','Inodoro':'Inodoro y depósito','Puerta / cerradura':'Puerta y cerradura (TTLock, batería)','Ventana / persiana':'Ventana / persiana','Piso':'Piso','Pared / humedad':'Paredes / humedad','Cama / mueble':'Cama / colchón','Timbre / llamador':'Timbre / llamador','Calefacción / aire':'Calefacción / aire','Puerta / ventana':'Puertas y cerraduras','Mobiliario':'Mobiliario'};
+const A_MANT_COM={'Luz':'Luces'};
+const itemMant=(lugar,k)=>(!/^\d/.test(lugar)&&A_MANT_COM[k])||A_MANT[k]||k;
+const PRIO_MANT={'Urgente, hoy':'Urgente','Normal, esta semana':'Esta semana','Puede esperar':'Puede esperar'};
+let ARR=[];
 const COL={pend:['var(--mute)','var(--idle)','Pendiente'],curso:['var(--warn)','var(--warnb)','En curso'],lista:['var(--ok)','var(--okb)','Lista'],prob:['var(--bad)','var(--badb)','Lista con arreglo']};
 
 /* ---------- Datos (base de Alquimia) ---------- */
@@ -224,6 +230,8 @@ async function cargar(){
  const d=new Date(fecha.value+'T12:00');d.setDate(d.getDate()-14);
  const h=await sb.from('chk_limpieza').select('fecha,turno').gte('fecha',d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')).order('fecha',{ascending:false}).limit(1000);
  HIST=h.error?[]:[...new Set(h.data.map(r=>r.fecha+'|'+r.turno))];
+ const a=await sb.from('mant_arreglos').select('id,lugar,item,v,alta,gest,origen').neq('gest','Resuelto').limit(2000);
+ ARR=a.error?[]:a.data;
 }
 const item=id=>dia().items[id];
 const status=id=>{const r=item(id);if(!r)return'pend';if(!r.lista)return'curso';return Object.values(r.est||{}).some(v=>v==='R'||v==='X')?'prob':'lista'};
@@ -334,13 +342,15 @@ function cuerpo(){
  const grupos=esHab?DIARIO:[['Limpieza',COM_ITEMS]];
  const estados=esHab?ESTADO:COM_ESTADO;
  const malos=Object.values(d.est).some(v=>v==='R'||v==='X');
+ const abiertos=ARR.filter(a=>a.lugar===cur);
  $('dbody').innerHTML=`
   ${esHab?`<div class="grp"><h3>La habitación hoy</h3><div class="opts">${OCUP.map(o=>`<button data-ocup="${o}" aria-pressed="${d.ocup===o}">${o}</button>`).join('')}</div></div>`:''}
   ${grupos.map(([t,its])=>`<div class="grp"><h3>${t}<button data-todo="${esc(t)}">Marcar todo</button></h3>${its.map(i=>chk(t+': '+i,i)).join('')}</div>`).join('')}
   ${esHab?`<div class="grp"><h3>Limpieza a fondo<button data-fondo>${d.fondo?'Ocultar':'Hoy toca'}</button></h3>${d.fondo?FONDO.map(i=>chk('Fondo: '+i,i)).join(''):'<p class="note">Una vez por semana, o cuando la habitación queda libre.</p>'}</div>`:''}
   <div class="grp"><h3>Estado<button data-allb>Todo bien</button></h3>
    <p class="note" style="margin:0 0 4px">B = bien · R = revisar · X = roto · — = no aplica</p>${estados.map(seg).join('')}
-   ${malos?`<div class="mant"><p>Queda en el resumen del día para avisar a mantenimiento. ¿Qué tan urgente es?</p><div class="opts">${PRIO.map(p=>`<button data-prio="${p}" aria-pressed="${d.prio===p}">${p}</button>`).join('')}</div></div>`:''}</div>
+   ${malos?`<div class="mant"><p>Al guardar, esto pasa a la lista de arreglos de mantenimiento. ¿Qué tan urgente es? Contá qué pasa en Observaciones.</p><div class="opts">${PRIO.map(p=>`<button data-prio="${p}" aria-pressed="${d.prio===p}">${p}</button>`).join('')}</div></div>`:''}</div>
+  ${abiertos.length?`<div class="grp"><h3>Ya reportado a mantenimiento</h3>${abiertos.map(a=>`<p class="note" style="margin:6px 0"><b style="color:${a.v==='X'?'var(--bad)':'var(--warn)'}">${a.v==='X'?'Roto':'Revisar'}</b> · ${esc(a.item)} · desde ${esc(a.alta.split('-').reverse().join('/'))} · ${esc(a.gest)}</p>`).join('')}</div>`:''}
   <div class="grp"><h3>Observaciones</h3><textarea id="obs" placeholder="Algo para avisar: falta algo, olor, mancha, pedido del residente…">${esc(d.obs)}</textarea></div>
   ${d.lista?`<p class="done">Marcada como lista a las ${hora(d.lista)}${d.quien?' por '+esc(d.quien):''}.</p>`:''}`;
 }
@@ -352,6 +362,17 @@ async function guardar(lista){
  const {error}=await sb.from('chk_limpieza').upsert({fecha:fecha.value,turno:turno.value,lugar:cur,datos:{chk,est,obs,ocup,fondo,prio},lista_en:ts},{onConflict:'fecha,turno,lugar'});
  $('guardar').disabled=$('lista').disabled=false;
  if(error){toast('No se guardó: '+errTxt(error));return false}
+ // pasar R/X a mantenimiento (si no estaba ya reportado y abierto)
+ let rep=0,falla='';
+ for(const [k,v] of Object.entries(est||{})){
+  if(v!=='R'&&v!=='X')continue;
+  const item=itemMant(cur,k);
+  if(ARR.some(a=>a.lugar===cur&&a.item===item))continue;
+  const r=await sb.from('mant_arreglos').insert({lugar:cur,item,v,det:obs||'',prio:PRIO_MANT[prio]||'',alta:fecha.value,origen:'Limpieza · '+(PERFIL?.nombre||PERFIL?.email||'')});
+  if(r.error)falla=errTxt(r.error);else rep++;
+ }
+ if(falla)toast('Se guardó, pero no se pudo avisar a mantenimiento: '+falla);
+ else if(rep)setTimeout(()=>toast(rep+' arreglo'+(rep>1?'s':'')+' enviado'+(rep>1?'s':'')+' a mantenimiento'),1900);
  try{await cargar()}catch(e){}
  return true;
 }
